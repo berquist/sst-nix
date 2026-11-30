@@ -176,9 +176,14 @@ let
       # mypy) do not know that folder, so PYTHONPATH and MYPYPATH give them the
       # sources of the sst-core checkout.  direnv runs this hook in the
       # directory of .envrc.
+      # Lmod's bash init also exports FPATH as its ksh_funcs directory alone.
+      # direnv passes that to zsh, where it replaces fpath and breaks
+      # completion (_main_complete: function definition file not found).
+      # Bash does not use FPATH, so the hook unsets it.
       shellHook = ''
         unset SST_CONFIG_FILE_PATH
         source ${lmod.initDir}/bash
+        unset FPATH
         sst_testingframework="$PWD/sst-core/src/sst/core/testingframework"
         export PYTHONPATH="$sst_testingframework:${python}/${python.sitePackages}''${PYTHONPATH:+:$PYTHONPATH}"
         export MYPYPATH="$sst_testingframework''${MYPYPATH:+:$MYPYPATH}"
