@@ -31,11 +31,18 @@ stdenv.mkDerivation {
 
   # Python 3.13 removed PyEval_CallObject; PyObject_CallObject is the same.
   # SWIG 4.3 added an is_void argument to SWIG_Python_AppendOutput.
+  # SWIG 4.4 removed the PyInt_* to PyLong_* macros of its Python 2 support.
   # __init__.py has a Python 2 implicit relative import.
   postPatch = lib.optionalString pythonSupport ''
     substituteInPlace otflib_py/__init__.py \
       --replace-fail "from otf import *" "from .otf import *"
+    substituteInPlace otflib_py/pyOTF_AuxiliaryFunctions.h \
+      --replace-fail PyInt_Check PyLong_Check \
+      --replace-fail PyInt_AsLong PyLong_AsLong \
+      --replace-fail PyInt_FromLong PyLong_FromLong
     substituteInPlace otflib_py/pyOTF_Wrapper.h \
+      --replace-fail PyInt_AsLong PyLong_AsLong \
+      --replace-fail PyInt_FromLong PyLong_FromLong \
       --replace-fail PyEval_CallObject PyObject_CallObject \
       --replace-fail SWIG_Python_AppendOutput OTF_SWIG_APPEND
     sed --in-place '1i #if SWIG_VERSION >= 0x040300\
