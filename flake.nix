@@ -12,6 +12,11 @@
       url = "github:numtide/flake-utils";
       inputs.systems.follows = "systems";
     };
+    # Git hooks (prek) for the devshells and `nix flake check`.
+    git-hooks = {
+      url = "github:cachix/git-hooks.nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     # Sources for the SST packages.  `just nix-build` replaces them with the
     # local checkouts in this directory.
@@ -46,6 +51,7 @@
       self,
       nixpkgs,
       flake-utils,
+      git-hooks,
       ...
     }@inputs:
     flake-utils.lib.eachDefaultSystem (
@@ -108,12 +114,50 @@
             balar-gpu-apps-cuda
             ;
         };
-        shells = pkgs.callPackage ./nix/shells.nix { };
-        clangShells = pkgsClang.callPackage ./nix/shells.nix {
-          stdenv = pkgsClang.sstClangStdenv;
-          toolchain = "clang";
-          mpiCompilerEnv = pkgsClang.sstClangMpiCompilerEnv;
+        # Git hooks, run by prek.  The devshells install them into
+        # .git/hooks and write .pre-commit-config.yaml.  The scripts must
+        # pass shellcheck and shfmt (.editorconfig).
+        pre-commit = git-hooks.lib.${system}.run {
+          src = ./.;
+          package = pkgs.prek;
+          hooks = {
+            nixfmt.enable = true;
+            shellcheck.enable = true;
+            shfmt = {
+              enable = true;
+              # shfmt ignores .editorconfig if it gets any formatting flag, so
+              # turn off the two that the module sets by default (-s, -ln).
+              settings = {
+                simplify = false;
+                language-dialect = null;
+              };
+            };
+            end-of-file-fixer = {
+              enable = true;
+              # The last context line of a patch can be blank.
+              excludes = [ "\\.patch$" ];
+            };
+            trim-trailing-whitespace = {
+              enable = true;
+              # Context lines of a patch can end in whitespace.
+              excludes = [ "\\.patch$" ];
+            };
+          };
         };
+        withGitHooks =
+          shell:
+          shell.overrideAttrs (old: {
+            nativeBuildInputs = old.nativeBuildInputs ++ pre-commit.enabledPackages;
+            shellHook = old.shellHook + pre-commit.shellHook;
+          });
+        shells = lib.mapAttrs (_: withGitHooks) (pkgs.callPackage ./nix/shells.nix { });
+        clangShells = lib.mapAttrs (_: withGitHooks) (
+          pkgsClang.callPackage ./nix/shells.nix {
+            stdenv = pkgsClang.sstClangStdenv;
+            toolchain = "clang";
+            mpiCompilerEnv = pkgsClang.sstClangMpiCompilerEnv;
+          }
+        );
       in
       {
         packages = packages // unfreePackages;
@@ -125,22 +169,7 @@
         }
         // lib.optionalAttrs (unfreePackages != { }) { inherit (shells) full; };
         checks = packages // {
-          # The scripts must pass shellcheck and shfmt (.editorconfig).
-          scripts =
-            pkgs.runCommand "scripts-lint"
-              {
-                nativeBuildInputs = [
-                  pkgs.shellcheck
-                  pkgs.shfmt
-                ];
-              }
-              ''
-                cp -r ${./scripts} scripts
-                cp ${./.editorconfig} .editorconfig
-                shellcheck scripts/*.sh
-                shfmt --diff scripts/*.sh
-                touch $out
-              '';
+          inherit pre-commit;
         };
         formatter = pkgs.nixfmt;
       }

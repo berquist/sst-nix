@@ -21,3 +21,6 @@
 /.direnv/
 /.scratch/
 /bamboo*.log
+
+# Written by the devshell hook (git-hooks.nix)
+/.pre-commit-config.yaml
